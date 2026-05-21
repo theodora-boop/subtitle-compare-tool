@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>자막 비교 도구 — 1차본 vs 2차본 (.docx / .srt / 줄글)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsdiff/5.1.0/diff.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --navy:#0b2545;
+  --cyan:#13c2c2;
+  --cyan-dk:#0e8e8e;
+  --bg:#f7f9fc;
+  --text:#1a2332;
+  --mid:#5b6b7d;
+  --white:#ffffff;
+  --border:#e3e8ef;
+  --shadow:0 4px 16px rgba(11,37,69,.08);
+  --add-bg:#dcfce7;
+  --add-fg:#166534;
+  --del-bg:#fee2e2;
+  --del-fg:#991b1b;
+  --warn-bg:#fef3c7;
+  --warn-fg:#92400e;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:'Noto Sans KR',-apple-system,'Malgun Gothic',sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  line-height:1.55;
+}
+.wrap{max-width:1500px;margin:0 auto;padding:32px 24px 80px}
+header{margin-bottom:28px}
+h1{margin:0 0 6px;color:var(--navy);font-size:26px;font-weight:700}
+.subtitle{margin:0;color:var(--mid);font-size:14px}
+
+.uploads{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px}
+.dz{
+  background:var(--white);
+  border:2px dashed var(--border);
+  border-radius:12px;
+  padding:24px;
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .2s,background .2s;
+  display:block;
+}
+.dz:hover,.dz.over{border-color:var(--cyan);background:#f0fdff}
+.dz .lbl{font-weight:700;color:var(--navy);margin-bottom:4px}
+.dz .hint{color:var(--mid);font-size:12.5px}
+.dz .fn{margin-top:10px;color:var(--cyan-dk);font-weight:500;font-size:13px;word-break:break-all}
+.dz input{display:none}
+
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+.btn{
+  background:var(--navy);color:var(--white);border:0;
+  padding:10px 22px;border-radius:8px;font-family:inherit;
+  font-weight:500;font-size:14px;cursor:pointer;transition:opacity .2s;
+}
+.btn:hover{opacity:.9}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:var(--white);color:var(--navy);border:1px solid var(--border)}
+.filters{display:flex;gap:6px;margin-left:auto}
+.filters button{
+  background:var(--white);border:1px solid var(--border);
+  padding:6px 14px;border-radius:999px;font-family:inherit;font-size:12.5px;cursor:pointer;
+}
+.filters button.on{background:var(--cyan);color:var(--white);border-color:var(--cyan)}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--white);padding:14px 16px;border-radius:10px;border:1px solid var(--border)}
+.stat .num{font-size:22px;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
+.stat .lbl{font-size:12.5px;color:var(--mid);margin-top:2px}
+.stat.diff .num{color:var(--warn-fg)}
+.stat.add .num{color:var(--add-fg)}
+.stat.del .num{color:var(--del-fg)}
+.stat.split .num{color:#7c3aed}
+.stat.merge .num{color:#1e40af}
+.stat.complex .num{color:#be185d}
+
+.tablebox{background:var(--white);border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+thead th{
+  background:var(--navy);color:var(--white);text-align:left;
+  padding:11px 12px;font-weight:500;font-size:13px;
+}
+td{padding:12px;border-top:1px solid var(--border);vertical-align:top}
+td.no{color:var(--mid);font-variant-numeric:tabular-nums;width:90px;white-space:nowrap;font-size:13px}
+td.tc{color:var(--mid);font-family:Consolas,Menlo,monospace;font-size:11.5px;white-space:nowrap;width:170px}
+td.col-a,td.col-b{width:36%}
+td.col-st{width:88px;text-align:center}
+
+.page-tag{
+  display:inline-block;background:#eef2ff;color:#3730a3;
+  padding:1px 8px;border-radius:6px;font-size:11px;margin-bottom:6px;font-weight:500;
+}
+.page-tag.changed{background:#fef3c7;color:#92400e}
+
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap}
+.badge.same{background:#e2e8f0;color:#475569}
+.badge.diff{background:var(--warn-bg);color:var(--warn-fg)}
+.badge.add{background:var(--add-bg);color:var(--add-fg)}
+.badge.del{background:var(--del-bg);color:var(--del-fg)}
+.badge.split{background:#ede9fe;color:#5b21b6}
+.badge.merge{background:#dbeafe;color:#1e40af}
+.badge.complex{background:#fce7f3;color:#9d174d}
+
+ins{background:var(--add-bg);color:var(--add-fg);text-decoration:none;padding:1px 2px;border-radius:3px}
+del{background:var(--del-bg);color:var(--del-fg);padding:1px 2px;border-radius:3px}
+
+tr.r-diff td.col-a,tr.r-diff td.col-b{background:#fffbeb}
+tr.r-add td.col-b{background:#f0fdf4}
+tr.r-del td.col-a{background:#fef2f2}
+tr.r-split td.col-a,tr.r-split td.col-b{background:#faf5ff}
+tr.r-merge td.col-a,tr.r-merge td.col-b{background:#eff6ff}
+tr.r-complex td.col-a,tr.r-complex td.col-b{background:#fdf2f8}
+
+/* 색상 마킹 (워드 원본 시각화) */
+.seg-red{background:#fee2e2;color:#991b1b;text-decoration:line-through;padding:1px 3px;border-radius:3px}
+.seg-blue{background:#dbeafe;color:#1e3a8a;border-bottom:2px solid #3b82f6;padding:1px 3px;border-radius:3px}
+
+/* 색상 미반영 경고 행 강조 */
+tr.r-warn-red td.col-a,tr.r-warn-red td.col-b{background:#fecaca!important;border-left:4px solid #dc2626}
+tr.r-warn-blue td.col-a,tr.r-warn-blue td.col-b{background:#bfdbfe!important;border-left:4px solid #2563eb}
+tr.r-warn-red.r-warn-blue td.col-a,tr.r-warn-red.r-warn-blue td.col-b{background:#fecaca!important;border-left:4px solid #dc2626}
+
+/* 미반영/반영 뱃지 */
+.badge.warn-red{background:#dc2626;color:white;font-weight:700}
+.badge.warn-blue{background:#2563eb;color:white;font-weight:700}
+.badge.warn-instr{background:#b45309;color:white;font-weight:700}
+.badge.ok-red{background:#dcfce7;color:#166534;font-size:10px;font-weight:500}
+.badge.ok-blue{background:#dbeafe;color:#1e40af;font-size:10px;font-weight:500}
+.badge.ok-instr{background:#fef3c7;color:#92400e;font-size:10px;font-weight:500}
+.badge-stack{display:flex;flex-direction:column;gap:3px;align-items:center}
+
+.stat.warn-red .num{color:#dc2626}
+.stat.warn-blue .num{color:#2563eb}
+.stat.warn-instr .num{color:#b45309}
+
+/* 지시문 잔존 행 강조 (빨강과 파랑 사이) */
+tr.r-warn-instr td.col-a,tr.r-warn-instr td.col-b{background:#fde68a!important;border-left:4px solid #b45309}
+
+.empty{text-align:center;padding:64px;color:var(--mid);background:var(--white);border-radius:12px;border:1px solid var(--border)}
+.dim{color:var(--mid);font-style:italic}
+.tc-warn{color:var(--warn-fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>자막 비교 도구 <span style="font-size:11px;font-weight:500;color:var(--mid);background:#f1f5f9;padding:2px 8px;border-radius:6px;margin-left:8px;vertical-align:middle">build: 2026-05-22 · docx/srt/줄글 mixed</span></h1>
+    <p class="subtitle">1차본과 2차본을 업로드하면 자막 단위로 변경 사항을 사이드바이사이드로 비교합니다. 양쪽 모두 <strong>.docx</strong> 또는 <strong>.srt</strong>를 자유롭게 섞어서 올릴 수 있고, <strong>줄글로 작성된 스크립트 docx</strong>도 자동 인식해 SRT와 단락 단위로 비교합니다 (워드는 빨강/파랑 마킹 검증 자동 포함, SRT·줄글은 텍스트 비교).</p>
+  </header>
+
+  <div class="uploads">
+    <label class="dz" id="dz1">
+      <div class="lbl">① 1차본 (원본 스크립트 / 피드백 전)</div>
+      <div class="hint">.docx (자막 형식 또는 줄글) 또는 .srt — 끌어놓거나 클릭해서 선택</div>
+      <div class="fn" id="fn1"></div>
+      <input type="file" accept=".docx,.srt" id="f1">
+    </label>
+    <label class="dz" id="dz2">
+      <div class="lbl">② 2차본 (반영 후 / 실제 자막)</div>
+      <div class="hint">.docx (자막 형식 또는 줄글) 또는 .srt — 끌어놓거나 클릭해서 선택</div>
+      <div class="fn" id="fn2"></div>
+      <input type="file" accept=".docx,.srt" id="f2">
+    </label>
+  </div>
+
+  <div class="bar">
+    <button class="btn" id="run" disabled>비교하기</button>
+    <button class="btn ghost" id="reset">초기화</button>
+    <div class="filters" id="filters" style="display:none">
+      <button data-f="all" class="on">전체</button>
+      <button data-f="warn-red" style="border-color:#dc2626;color:#dc2626">🚨 미삭제</button>
+      <button data-f="warn-instr" style="border-color:#b45309;color:#b45309">📝 지시문 잔존</button>
+      <button data-f="warn-blue" style="border-color:#2563eb;color:#2563eb">⚠ 미수정</button>
+      <button data-f="diff">변경</button>
+      <button data-f="split">분리</button>
+      <button data-f="merge">병합</button>
+      <button data-f="complex">재구성</button>
+      <button data-f="same">동일</button>
+      <button data-f="add">추가</button>
+      <button data-f="del">삭제</button>
+    </div>
+  </div>
+
+  <div id="result"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let A=null, B=null, rows=[], filter='all';
+
+function setupDZ(zoneId, inputId, fnId, slot){
+  const z=$('#'+zoneId), i=$('#'+inputId), f=$('#'+fnId);
+  z.addEventListener('dragover', e=>{e.preventDefault();z.classList.add('over');});
+  z.addEventListener('dragleave', ()=>z.classList.remove('over'));
+  z.addEventListener('drop', e=>{
+    e.preventDefault(); z.classList.remove('over');
+    if(e.dataTransfer.files.length) load(e.dataTransfer.files[0], slot, f);
+  });
+  i.addEventListener('change', e=>{
+    if(e.target.files.length) load(e.target.files[0], slot, f);
+  });
+}
+
+async function load(file, slot, fnEl){
+  const name = file.name.toLowerCase();
+  const isDocx = name.endsWith('.docx');
+  const isSrt  = name.endsWith('.srt');
+  if(!isDocx && !isSrt){
+    alert('.docx 또는 .srt 파일만 지원합니다.'); return;
+  }
+  fnEl.textContent='읽는 중…';
+  try{
+    let blocks, raw, usedFallback = false, kind;
+
+    if(isSrt){
+      // SRT 직접 로드: BOM/인코딩 대응 후 텍스트 파서로
+      raw = await readSrtText(file);
+      blocks = parseSRT(raw);
+      kind = 'srt';
+    } else {
+      kind = 'docx';
+      const ab = await file.arrayBuffer();
+      // 1차 경로: JSZip + DOMParser로 색상 정보 보존하며 파싱
+      try{
+        const lineData = await extractDocxColored(ab);
+        blocks = parseSRTFromLines(lineData);
+        // SRT 구조(번호+타임코드 블록)가 안 잡히면 줄글 docx로 간주
+        if(blocks.length === 0){
+          blocks = parseProseToBlocks(lineData);
+        }
+        raw = lineData.map(l => l.plain).join('\n');
+      }catch(err){
+        console.warn(`[${file.name}] 색상 보존 파서 실패, mammoth로 fallback:`, err);
+        usedFallback = true;
+        const r = await mammoth.extractRawText({arrayBuffer: ab});
+        raw = r.value;
+        blocks = parseSRT(raw);
+        // mammoth fallback에서도 자막 0개면 raw 텍스트를 줄별 줄글 블록으로
+        if(blocks.length === 0){
+          const timeMetaRe = /^\s*[\(\[]\s*\d{1,2}:\d{1,2}(?::\d{1,2})?\s*[\)\]]\s*$/;
+          blocks = raw.split('\n').map(t => t.trim())
+            .filter(t => t && !timeMetaRe.test(t))
+            .map((text, i) => ({
+              no: i+1, page: null, tcStart: null, tcEnd: null,
+              startMs: 0, endMs: 0, tc: '', text,
+              segments: [], redText: '', blueText: '',
+              hasRed: false, hasBlue: false, wholeRed: false, isProse: true
+            }));
+        }
+      }
+    }
+
+    const isProse = blocks.length > 0 && blocks.every(b => b.isProse);
+    const data = {file:file.name, blocks, raw, usedFallback, kind, isProse};
+    if(slot===1) A=data; else B=data;
+
+    const cnt = blocks.length;
+    const redCnt = blocks.filter(b => b.hasRed).length;
+    const blueCnt = blocks.filter(b => b.hasBlue).length;
+    let kindMsg = kind === 'srt'
+      ? ` <span style="color:var(--mid);font-size:12px">· SRT (색상 검증 없음)</span>`
+      : (isProse
+        ? ` <span style="color:var(--cyan-dk);font-size:12px">· 줄글 스크립트 (타임코드 없음 · 단락 단위 비교)</span>`
+        : '');
+    let colorMsg = '';
+    if(kind === 'docx' && !usedFallback && (redCnt > 0 || blueCnt > 0)){
+      const parts = [];
+      if(redCnt > 0) parts.push(`<span style="color:#dc2626">빨강 ${redCnt}</span>`);
+      if(blueCnt > 0) parts.push(`<span style="color:#2563eb">파랑 ${blueCnt}</span>`);
+      colorMsg = ` <span style="color:var(--mid);font-size:12px">· 마킹: ${parts.join(', ')}</span>`;
+    } else if(kind === 'docx' && usedFallback){
+      colorMsg = ` <span style="color:var(--warn-fg);font-size:12px">· 색상 정보 없음(fallback 모드)</span>`;
+    }
+
+    const unitLabel = isProse ? '단락' : '자막';
+    fnEl.innerHTML = cnt > 0
+      ? `${escHtml(file.name)} — <strong>${unitLabel} ${cnt}개 인식</strong>${kindMsg}${colorMsg}`
+      : `<span style="color:var(--del-fg)">${escHtml(file.name)} — 자막을 인식하지 못함</span>`;
+    console.log(`[${file.name}] kind: ${kind}, 추출 길이: ${raw.length}자, 블록: ${cnt}개, 빨강 ${redCnt}, 파랑 ${blueCnt}${usedFallback?' (mammoth fallback)':''}`);
+    if(cnt === 0){
+      console.log(`[${file.name}] 추출된 원시 텍스트(앞 800자):\n` + raw.slice(0, 800));
+    }
+    $('#run').disabled = !(A&&B);
+  }catch(err){
+    fnEl.textContent='';
+    alert('파일을 읽지 못했습니다: '+err.message);
+    console.error(err);
+  }
+}
+
+// SRT 파일을 UTF-8로 읽되, BOM 제거 + UTF-8로 디코드 실패 시 CP949(EUC-KR) 폴백
+async function readSrtText(file){
+  const ab = await file.arrayBuffer();
+  // BOM 감지: EF BB BF (UTF-8), FF FE (UTF-16 LE), FE FF (UTF-16 BE)
+  const u8 = new Uint8Array(ab);
+  if(u8[0] === 0xFF && u8[1] === 0xFE){
+    return new TextDecoder('utf-16le').decode(ab).replace(/^﻿/, '');
+  }
+  if(u8[0] === 0xFE && u8[1] === 0xFF){
+    return new TextDecoder('utf-16be').decode(ab).replace(/^﻿/, '');
+  }
+  // UTF-8 strict 시도 → 실패 시 CP949로 재시도 (한국어 자막은 종종 CP949로 저장됨)
+  try{
+    const txt = new TextDecoder('utf-8', {fatal: true}).decode(ab);
+    return txt.replace(/^﻿/, '');
+  }catch(e){
+    try{
+      return new TextDecoder('euc-kr').decode(ab);
+    }catch(e2){
+      // 마지막 안전망: non-strict UTF-8
+      return new TextDecoder('utf-8').decode(ab).replace(/^﻿/, '');
+    }
+  }
+}
+
+function decodeEntities(s){
+  return s.replace(/&gt;/g,'>').replace(/&lt;/g,'<').replace(/&amp;/g,'&')
+          .replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g,' ');
+}
+
+// 워드 색상 코드를 'red' | 'blue' | null로 분류
+function classifyColor(hex){
+  if(!hex) return null;
+  const s = hex.toUpperCase().replace('#','');
+  if(s === 'AUTO' || s === '000000') return null;
+  // 표준 빨강/파랑 코드 우선 매칭
+  if(/^(FF0000|C00000|E00000|D00000|B00000|FF[0-3][0-3][0-3][0-3])$/.test(s)) return 'red';
+  if(/^(0000FF|0000C0|0000E0|0000B0|1F[0-9A-F]{4}|2[0-4][0-9A-F]{4})$/.test(s)) return 'blue';
+  // RGB 채널 분석 fallback (사용자가 임의 빨강/파랑을 골랐을 때 대비)
+  if(s.length === 6){
+    const r = parseInt(s.substr(0,2),16);
+    const g = parseInt(s.substr(2,2),16);
+    const b = parseInt(s.substr(4,2),16);
+    if(r > 150 && g < 100 && b < 100) return 'red';
+    if(b > 150 && r < 100 && g < 100) return 'blue';
+  }
+  return null;
+}
+
+// .docx → 단락별 세그먼트 배열 (색상 정보 포함)
+async function extractDocxColored(arrayBuffer){
+  if(typeof JSZip === 'undefined') throw new Error('JSZip 라이브러리가 로드되지 않음');
+  const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const docFile = zip.file('word/document.xml');
+  if(!docFile) throw new Error('word/document.xml을 찾을 수 없음');
+  const xml = await docFile.async('text');
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  // 파싱 에러 체크
+  const perr = doc.getElementsByTagName('parsererror');
+  if(perr.length) throw new Error('XML 파싱 에러');
+
+  function getColorVal(el){
+    return el.getAttributeNS(W_NS, 'val')
+        || el.getAttribute('w:val')
+        || el.getAttribute('val')
+        || '';
+  }
+
+  const paragraphs = doc.getElementsByTagNameNS(W_NS, 'p');
+  const lines = [];
+  for(let p = 0; p < paragraphs.length; p++){
+    const para = paragraphs[p];
+    const segments = [];
+    const runs = para.getElementsByTagNameNS(W_NS, 'r');
+    for(let r = 0; r < runs.length; r++){
+      const run = runs[r];
+      const colorEls = run.getElementsByTagNameNS(W_NS, 'color');
+      const color = colorEls.length ? classifyColor(getColorVal(colorEls[0])) : null;
+      const ts = run.getElementsByTagNameNS(W_NS, 't');
+      for(let t = 0; t < ts.length; t++){
+        const text = ts[t].textContent;
+        if(text) segments.push({text, color});
+      }
+    }
+    const plain = segments.map(s => s.text).join('');
+    lines.push({plain, segments});
+  }
+  return lines;
+}
+
+// 줄글 docx → 단락별 합성 블록 (타임코드 없음)
+//   - SRT 구조가 없는 스크립트/원고용 폴백
+//   - 빨강/파랑 마킹은 그대로 보존해서 기존 색상 검증 로직이 작동하게 함
+//   - 빈 단락, 단순 시간 메타("(11:36)" 같은 줄)는 건너뜀
+function parseProseToBlocks(lineData){
+  const lines = lineData.map(ld => ({
+    plain: decodeEntities(ld.plain || '').trim(),
+    segments: (ld.segments || []).map(s => ({
+      text: decodeEntities(s.text || ''),
+      color: s.color || null
+    }))
+  }));
+  const timeMetaRe = /^\s*[\(\[]\s*\d{1,2}:\d{1,2}(?::\d{1,2})?\s*[\)\]]\s*$/;
+
+  const blocks = [];
+  let no = 1;
+  for(const ln of lines){
+    const text = ln.plain;
+    if(!text) continue;
+    if(timeMetaRe.test(text)) continue;
+
+    const allSegments = ln.segments.filter(s => s.text);
+    const redSegs = allSegments.filter(s => s.color === 'red' && s.text.trim());
+    const blueSegs = allSegments.filter(s => s.color === 'blue' && s.text.trim());
+    const hasRed = redSegs.length > 0;
+    const hasBlue = blueSegs.length > 0;
+    const textualSegs = allSegments.filter(s => s.text.trim() !== '');
+    const wholeRed = textualSegs.length > 0 && textualSegs.every(s => s.color === 'red');
+
+    blocks.push({
+      no: no++, page: null,
+      tcStart: null, tcEnd: null,
+      startMs: 0, endMs: 0,
+      tc: '',
+      text,
+      segments: allSegments,
+      redText: redSegs.map(s => s.text).join(' '),
+      blueText: blueSegs.map(s => s.text).join(' '),
+      hasRed, hasBlue, wholeRed,
+      isProse: true
+    });
+  }
+  return blocks;
+}
+
+// 색상 정보 보존 SRT 파서 (기존 parseSRT의 라인 기반 버전)
+function parseSRTFromLines(lineData){
+  const tcRe = /^(\d{1,2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{3})/;
+  const pageRe = /^\s*\[\s*교안\s*([^\]]+?)\s*\]\s*$/;
+
+  // entity 디코딩 + plain trim 적용 (segments는 원본 유지하되 text만 디코딩)
+  const lines = lineData.map(ld => ({
+    plain: decodeEntities(ld.plain || '').trim(),
+    rawPlain: ld.plain || '',
+    segments: (ld.segments || []).map(s => ({
+      text: decodeEntities(s.text || ''),
+      color: s.color || null
+    }))
+  }));
+
+  function isBlockStart(idx){
+    if(idx >= lines.length) return false;
+    if(!/^\d+$/.test(lines[idx].plain)) return false;
+    let j = idx + 1;
+    // 빈 줄 + 페이지 마커는 둘 다 건너뛰며 타임코드 찾기
+    // (박주혜님 일부 파일은 자막 번호와 타임코드 사이에 페이지 마커가 끼어있음)
+    while(j < lines.length && (lines[j].plain === '' || pageRe.test(lines[j].plain))) j++;
+    if(j >= lines.length) return false;
+    return tcRe.test(lines[j].plain);
+  }
+
+  const blocks = [];
+  let i = 0, currentPage = null;
+  while(i < lines.length){
+    const ln = lines[i].plain;
+    if(ln === ''){ i++; continue; }
+    const pm = ln.match(pageRe);
+    if(pm){ currentPage = pm[1].trim(); i++; continue; }
+    if(isBlockStart(i)){
+      const no = parseInt(ln, 10);
+      let tcIdx = i + 1;
+      // 자막 번호 다음에 빈 줄 또는 페이지 마커가 끼어있어도 건너뛰며 currentPage 갱신
+      while(tcIdx < lines.length && (lines[tcIdx].plain === '' || pageRe.test(lines[tcIdx].plain))){
+        const inlinePm = lines[tcIdx].plain.match(pageRe);
+        if(inlinePm) currentPage = inlinePm[1].trim();
+        tcIdx++;
+      }
+      const m = lines[tcIdx].plain.match(tcRe);
+      i = tcIdx + 1;
+
+      const txtParts = [];
+      const allSegments = [];
+      while(i < lines.length){
+        const cur = lines[i].plain;
+        if(pageRe.test(cur)) break;
+        if(isBlockStart(i)) break;
+        if(cur !== ''){
+          txtParts.push(cur);
+          if(allSegments.length > 0) allSegments.push({text:'\n', color:null});
+          for(const s of lines[i].segments){
+            // 빈 텍스트 segment는 제외(워드가 가끔 만듦)
+            if(s.text) allSegments.push(s);
+          }
+        }
+        i++;
+      }
+
+      const text = txtParts.join('\n').trim();
+      const redSegs = allSegments.filter(s => s.color === 'red' && s.text.trim());
+      const blueSegs = allSegments.filter(s => s.color === 'blue' && s.text.trim());
+      const hasRed = redSegs.length > 0;
+      const hasBlue = blueSegs.length > 0;
+      // 자막 본문 textual segments가 모두 빨강이면 wholeRed
+      const textualSegs = allSegments.filter(s => s.text.trim() !== '');
+      const wholeRed = textualSegs.length > 0 && textualSegs.every(s => s.color === 'red');
+
+      blocks.push({
+        no, page: currentPage,
+        tcStart: m[1], tcEnd: m[2],
+        startMs: tcToMs(m[1]), endMs: tcToMs(m[2]),
+        tc: `${m[1]} --> ${m[2]}`,
+        text,
+        segments: allSegments,
+        redText: redSegs.map(s => s.text).join(' '),
+        blueText: blueSegs.map(s => s.text).join(' '),
+        hasRed, hasBlue, wholeRed
+      });
+    } else {
+      i++;
+    }
+  }
+  return blocks;
+}
+
+function tcToMs(tc){
+  const m = tc.match(/^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})$/);
+  if(!m) return 0;
+  return (+m[1])*3600000 + (+m[2])*60000 + (+m[3])*1000 + (+m[4]);
+}
+
+function parseSRT(text){
+  text = decodeEntities(text).replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  const lines = text.split('\n');
+  const tcRe = /^(\d{1,2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{3})/;
+  const pageRe = /^\s*\[\s*교안\s*([^\]]+?)\s*\]\s*$/;
+
+  // 새 자막 블록의 시작인지(번호 라인 + 다음 라인이 타임코드)
+  function isBlockStart(idx){
+    if(idx >= lines.length) return false;
+    if(!/^\d+$/.test(lines[idx].trim())) return false;
+    // 다음 비어있지 않은 줄에 타임코드가 있어야 함
+    let j = idx + 1;
+    while(j < lines.length && lines[j].trim() === '') j++;
+    if(j >= lines.length) return false;
+    return tcRe.test(lines[j].trim());
+  }
+
+  const blocks = [];
+  let i = 0, currentPage = null;
+  while(i < lines.length){
+    const ln = lines[i].trim();
+    if(ln === ''){ i++; continue; }
+    const pm = ln.match(pageRe);
+    if(pm){ currentPage = pm[1].trim(); i++; continue; }
+    if(isBlockStart(i)){
+      const no = parseInt(ln, 10);
+      // 타임코드 위치(빈 줄 건너뛴)로 점프
+      let tcIdx = i + 1;
+      while(tcIdx < lines.length && lines[tcIdx].trim() === '') tcIdx++;
+      const m = lines[tcIdx].trim().match(tcRe);
+      i = tcIdx + 1;
+      // 텍스트 수집: 다음 블록 시작 또는 페이지 마커가 나올 때까지
+      const txt = [];
+      while(i < lines.length){
+        const cur = lines[i].trim();
+        if(pageRe.test(cur)) break;
+        if(isBlockStart(i)) break;
+        if(cur !== '') txt.push(cur);
+        i++;
+      }
+      blocks.push({
+        no, page: currentPage,
+        tcStart: m[1], tcEnd: m[2],
+        startMs: tcToMs(m[1]), endMs: tcToMs(m[2]),
+        tc: `${m[1]} --> ${m[2]}`,
+        text: txt.join('\n').trim(),
+        // SRT/mammoth fallback 경로용 빈 색상 필드 — 다른 코드와 데이터 모델 통일
+        segments: [],
+        redText: '', blueText: '',
+        hasRed: false, hasBlue: false, wholeRed: false
+      });
+    } else {
+      i++;
+    }
+  }
+  return blocks;
+}
+
+function compare(){
+  if(!A||!B) return;
+  if(A.blocks.length === 0 || B.blocks.length === 0){
+    const which = [];
+    if(A.blocks.length===0) which.push(`1차본(${A.file})`);
+    if(B.blocks.length===0) which.push(`2차본(${B.file})`);
+    $('#result').innerHTML = `
+      <div class="empty" style="text-align:left">
+        <div style="color:var(--del-fg);font-weight:700;margin-bottom:8px">⚠ ${which.join(', ')}에서 자막을 인식하지 못했습니다.</div>
+        <div style="margin-bottom:12px">파일 안의 자막이 <code>1<br>00:00:04,771 --&gt; 00:00:08,541<br>안녕하세요...</code> 형태인지 확인해 주세요. 아래는 파일에서 추출한 원시 텍스트 앞부분입니다(파서가 본 그대로):</div>
+        ${A.blocks.length===0?`<div style="margin-bottom:8px"><strong>${escHtml(A.file)}</strong></div><pre style="background:#f1f5f9;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:240px;overflow:auto;font-size:12px">${escHtml(A.raw.slice(0,1500))}</pre>`:''}
+        ${B.blocks.length===0?`<div style="margin:12px 0 8px"><strong>${escHtml(B.file)}</strong></div><pre style="background:#f1f5f9;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:240px;overflow:auto;font-size:12px">${escHtml(B.raw.slice(0,1500))}</pre>`:''}
+      </div>`;
+    $('#filters').style.display='none';
+    return;
+  }
+  // === 자막 텍스트 기반 매칭 (자막 순서 보존 가정) ===
+  //   - jsdiff.diffArrays로 1차/2차 자막 텍스트 시퀀스 정렬
+  //   - 'common' 쌍은 1:1 매칭, 인접 'removed'+'added' 묶음은 후처리로 split/merge/diff/del+add 분류
+  const ablocks = A.blocks;
+  const bblocks = B.blocks;
+
+  function normalizeText(s){
+    return (s||'').replace(/\([^)]*\)/g,'')        // 소괄호 메모 제거
+                  .replace(/\[(?!\s*교안)[^\]]*\]/g,'')  // 대괄호 메모 제거 (페이지 마커는 제외)
+                  .replace(/\s+/g,' ')
+                  .replace(/[.,!?()'"“”‘’、。~\-—–]/g,'')
+                  .trim();
+  }
+  function textSimilar(a, b, threshold){
+    const na = normalizeText(a), nb = normalizeText(b);
+    if(na === '' || nb === '') return false;
+    if(na === nb) return true;
+    const aWords = na.split(/\s+/).filter(w => w.length > 1);
+    const bWords = nb.split(/\s+/).filter(w => w.length > 1);
+    if(aWords.length === 0 || bWords.length === 0){
+      // 짧은 자막은 substring fallback
+      const shorter = na.length < nb.length ? na : nb;
+      const longer  = na.length < nb.length ? nb : na;
+      return longer.includes(shorter) && (shorter.length / longer.length) >= threshold;
+    }
+    const aSet = new Set(aWords);
+    const bSet = new Set(bWords);
+    let common = 0;
+    for(const w of aSet) if(bSet.has(w)) common++;
+    return (common / Math.max(aSet.size, bSet.size)) >= threshold;
+  }
+
+  // 1차/2차 자막 텍스트 시퀀스를 diff
+  const aTexts = ablocks.map(x => x.text);
+  const bTexts = bblocks.map(x => x.text);
+  const diffParts = Diff.diffArrays(aTexts, bTexts, {
+    comparator: (x, y) => textSimilar(x, y, 0.85)  // 거의 동일한 자막만 'common'으로
+  });
+
+  const groups = [];
+  let aIdx = 0, bIdx = 0;
+  let removedQ = [], addedQ = [];
+
+  // 인접한 removed/added 묶음을 split/merge/diff/del+add 중 하나로 분류
+  function flushQueue(){
+    if(removedQ.length === 0 && addedQ.length === 0) return;
+    const r = removedQ, a = addedQ;
+    const wholeReds = r.filter(x => x.wholeRed);
+    const otherR = r.filter(x => !x.wholeRed);
+    // 통째 삭제 자막은 항상 'del'로 분리
+    wholeReds.forEach(x => groups.push({as: [x], bs: []}));
+
+    if(otherR.length === 0 && a.length === 0){
+      // 처리 끝
+    } else if(otherR.length === 0){
+      a.forEach(b => groups.push({as: [], bs: [b]}));
+    } else if(a.length === 0){
+      otherR.forEach(x => groups.push({as: [x], bs: []}));
+    } else if(otherR.length === 1 && a.length === 1){
+      // 1:1 — 충분히 비슷하면 'diff', 너무 다르면 del+add로 분리
+      if(textSimilar(otherR[0].text, a[0].text, 0.3)){
+        groups.push({as: otherR, bs: a.slice()});
+      } else {
+        groups.push({as: otherR, bs: []});
+        groups.push({as: [], bs: a.slice()});
+      }
+    } else if(otherR.length === 1 && a.length >= 2){
+      // 1:N split 검증
+      const merged = a.map(x=>x.text).join(' ');
+      if(textSimilar(otherR[0].text, merged, 0.55)){
+        groups.push({as: otherR, bs: a.slice()});
+      } else {
+        groups.push({as: otherR, bs: []});
+        a.forEach(b => groups.push({as: [], bs: [b]}));
+      }
+    } else if(otherR.length >= 2 && a.length === 1){
+      // M:1 merge 검증
+      const merged = otherR.map(x=>x.text).join(' ');
+      if(textSimilar(merged, a[0].text, 0.55)){
+        groups.push({as: otherR, bs: a.slice()});
+      } else {
+        otherR.forEach(x => groups.push({as: [x], bs: []}));
+        groups.push({as: [], bs: a.slice()});
+      }
+    } else {
+      // M:N — 일단 complex로 한 그룹
+      groups.push({as: otherR, bs: a.slice()});
+    }
+    removedQ = [];
+    addedQ = [];
+  }
+
+  for(const part of diffParts){
+    const cnt = part.value.length;
+    if(part.added){
+      for(let k=0; k<cnt; k++) addedQ.push(bblocks[bIdx++]);
+    } else if(part.removed){
+      for(let k=0; k<cnt; k++) removedQ.push(ablocks[aIdx++]);
+    } else {
+      flushQueue();
+      for(let k=0; k<cnt; k++){
+        groups.push({as: [ablocks[aIdx++]], bs: [bblocks[bIdx++]]});
+      }
+    }
+  }
+  flushQueue();
+
+  rows = groups.map(g=>{
+    const {as, bs} = g;
+    let status;
+    if(as.length===0 && bs.length>0) status='add';
+    else if(as.length>0 && bs.length===0) status='del';
+    else if(as.length===1 && bs.length===1){
+      // 줄바꿈/공백/구두점 차이만 있는 자막은 의미 있는 수정이 아니므로 'same'으로
+      status = (normalizeText(as[0].text) === normalizeText(bs[0].text)) ? 'same' : 'diff';
+    }
+    else if(as.length===1 && bs.length>1) status='split';
+    else if(as.length>1  && bs.length===1) status='merge';
+    else status='complex';
+    const flags = checkColorFlags({as, bs, status});
+    return {as, bs, status, flags};
+  });
+  render();
+  $('#filters').style.display='flex';
+}
+
+// 자막 텍스트에서 작업 지시문 추출
+//   - 소괄호: (자막 분리), (자막 싱크), (시작 전 튀는 소리) 등
+//   - 대괄호: [OBS], [obs] 등 (영상 제작 도구 메모)
+//   - 페이지 마커 [ 교안 NNp ]는 제외
+function extractInstructions(text){
+  const matches = (text || '').match(/[\(\[][^\)\]]+[\)\]]/g) || [];
+  return matches
+    .map(m => m.trim())
+    .filter(s => s.length >= 4)         // 너무 짧은 매칭 노이즈 컷
+    .filter(s => !/교안/.test(s));      // 페이지 마커 제외
+}
+
+// 인접한 같은 색 segments를 하나의 chunk로 합침
+// (워드가 같은 색 텍스트도 run 단위로 잘게 쪼개기 때문에 노이즈 제거 필수)
+function mergeColoredChunks(segments, color){
+  const chunks = [];
+  let buf = '';
+  for(const s of segments){
+    if(s.color === color){
+      buf += s.text;
+    } else {
+      const t = buf.trim();
+      if(t) chunks.push(t);
+      buf = '';
+    }
+  }
+  const t = buf.trim();
+  if(t) chunks.push(t);
+  return chunks;
+}
+
+// 1차의 빨간/파란 마킹이 2차에서 의도대로 처리됐는지 검증
+//   - 빨강(삭제 요청): 1차 빨간 텍스트가 2차에 *없어야* 정상 → 살아있으면 redMissed에 기록
+//   - 파랑(수정 요청): 1차 파란 텍스트가 2차에서 *변경됐어야* 정상 → 그대로면 blueMissed에 기록
+function checkColorFlags(row){
+  const flags = {redMissed: [], blueMissed: [], redOk: 0, blueOk: 0,
+                 instrResidue: [], instrRemoved: 0,
+                 splitMissed: false, splitOk: false,
+                 mergeMissed: false, mergeOk: false};
+  if(!row.as.length) return flags;
+  const allBText = row.bs.map(b => b.text).join(' ');
+
+  // 분리/병합 지시 검증 — status가 일치해야 반영된 것으로 간주
+  // 박주혜님 의도: "(자막 분리)" = 두 자막으로 나눠라, "(자막 병합)" = 하나로 합쳐라
+  let hasSplitReq = false, hasMergeReq = false;
+  for(const a of row.as){
+    if(/자막\s*분리/.test(a.text)) hasSplitReq = true;
+    if(/자막\s*병합/.test(a.text)) hasMergeReq = true;
+  }
+  if(hasSplitReq){
+    if(row.status === 'split') flags.splitOk = true;
+    else flags.splitMissed = true;
+  }
+  if(hasMergeReq){
+    if(row.status === 'merge') flags.mergeOk = true;
+    else flags.mergeMissed = true;
+  }
+
+  // 일반 작업 지시문 잔존 검증 (분리/병합 메모는 별도 처리되므로 제외)
+  // inst는 이미 괄호 포함 원본 형태 (예: "(자막 싱크)", "[OBS]")
+  for(const a of row.as){
+    const instructions = extractInstructions(a.text);
+    for(const inst of instructions){
+      if(/자막\s*분리/.test(inst) || /자막\s*병합/.test(inst)) continue;
+      if(allBText.includes(inst)) flags.instrResidue.push(inst);
+      else flags.instrRemoved++;
+    }
+  }
+
+  for(const a of row.as){
+    if(a.hasRed){
+      // 인접 빨강 segments를 합치고 너무 짧은 chunk(2자 이하)는 노이즈로 컷
+      const redChunks = mergeColoredChunks(a.segments || [], 'red')
+        .filter(t => t.length >= 3);
+      // 자막 통째 삭제이고 매칭 없으면 정상 — 모두 redOk로 카운트
+      if(a.wholeRed && row.bs.length === 0){
+        flags.redOk += Math.max(redChunks.length, 1);
+        continue;
+      }
+      for(const rt of redChunks){
+        if(allBText.includes(rt)) flags.redMissed.push(rt);
+        else flags.redOk++;
+      }
+    }
+    if(a.hasBlue){
+      // 1:1 텍스트 동일 매칭이면 박주혜님 컨벤션상 OK로 간주 (검토 표시)
+      // → 미수정 경고 안 띄우고 통계에만 잡히게 ok로 카운트
+      if(row.status === 'same'){
+        flags.blueOk++;
+        continue;
+      }
+      const blueChunks = mergeColoredChunks(a.segments || [], 'blue')
+        .filter(t => t.length >= 3);
+      for(const bt of blueChunks){
+        if(allBText.includes(bt)) flags.blueMissed.push(bt);
+        else flags.blueOk++;
+      }
+    }
+  }
+  return flags;
+}
+
+function escHtml(s){
+  return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function diffSide(a,b,side){
+  const parts = Diff.diffWordsWithSpace(a,b);
+  return parts.map(p=>{
+    const t=escHtml(p.value).replace(/\n/g,'<br>');
+    if(p.added)   return side==='b' ? `<ins>${t}</ins>` : '';
+    if(p.removed) return side==='a' ? `<del>${t}</del>` : '';
+    return t;
+  }).join('');
+}
+
+function pageTagSide(page, isChanged){
+  if(!page) return '';
+  return `<div class="page-tag${isChanged?' changed':''}">교안 ${escHtml(page)}</div>`;
+}
+
+function statsHtml(){
+  const total=rows.length;
+  const diff=rows.filter(r=>r.status==='diff').length;
+  const same=rows.filter(r=>r.status==='same').length;
+  const add =rows.filter(r=>r.status==='add' ).length;
+  const del =rows.filter(r=>r.status==='del' ).length;
+  const split=rows.filter(r=>r.status==='split').length;
+  const merge=rows.filter(r=>r.status==='merge').length;
+  const complex=rows.filter(r=>r.status==='complex').length;
+
+  // 색상 마킹 + 지시문 통계
+  const redReqRows = rows.filter(r => r.as.some(a=>a.hasRed)).length;
+  const blueReqRows = rows.filter(r => r.as.some(a=>a.hasBlue)).length;
+  const redMissedRows = rows.filter(r => r.flags && r.flags.redMissed.length>0).length;
+  const blueMissedRows = rows.filter(r => r.flags && r.flags.blueMissed.length>0).length;
+  const instrReqRows = rows.filter(r => r.as.some(a => extractInstructions(a.text).length > 0)).length;
+  const instrResidueRows = rows.filter(r => r.flags && (
+    r.flags.instrResidue.length>0 || r.flags.splitMissed || r.flags.mergeMissed
+  )).length;
+
+  const colorCards = [];
+  if(redReqRows > 0){
+    colorCards.push(`<div class="stat warn-red"><div class="num">${redReqRows} <span style="font-size:13px;color:var(--mid)">/</span> ${redMissedRows}</div><div class="lbl">🚨 삭제 요청 / 미반영</div></div>`);
+  }
+  if(blueReqRows > 0){
+    colorCards.push(`<div class="stat warn-blue"><div class="num">${blueReqRows} <span style="font-size:13px;color:var(--mid)">/</span> ${blueMissedRows}</div><div class="lbl">⚠ 수정 요청 / 미반영</div></div>`);
+  }
+  if(instrReqRows > 0){
+    colorCards.push(`<div class="stat warn-instr"><div class="num">${instrReqRows} <span style="font-size:13px;color:var(--mid)">/</span> ${instrResidueRows}</div><div class="lbl">📝 지시문 / 잔존</div></div>`);
+  }
+
+  return `<div class="stats">
+    <div class="stat"><div class="num">${total}</div><div class="lbl">매칭 그룹</div></div>
+    ${colorCards.join('')}
+    <div class="stat diff"><div class="num">${diff}</div><div class="lbl">변경됨</div></div>
+    <div class="stat split"><div class="num">${split}</div><div class="lbl">자막 분리</div></div>
+    <div class="stat merge"><div class="num">${merge}</div><div class="lbl">자막 병합</div></div>
+    <div class="stat"><div class="num">${same}</div><div class="lbl">동일</div></div>
+    <div class="stat add"><div class="num">${add}</div><div class="lbl">2차 추가</div></div>
+    <div class="stat del"><div class="num">${del}</div><div class="lbl">2차 삭제</div></div>
+    ${complex>0 ? `<div class="stat complex"><div class="num">${complex}</div><div class="lbl">복합 재구성</div></div>` : ''}
+  </div>`;
+}
+
+function shortTC(tc){ return tc ? tc.replace(/^00:/, '') : '—'; }
+
+// 블록 헤더에 들어갈 타임코드 표시 (줄글 단락은 별도 라벨)
+function tcHeaderHtml(b){
+  if(!b.tcStart) return '<span style="font-style:italic;color:var(--mid)">스크립트 단락</span>';
+  return `${escHtml(shortTC(b.tcStart))} → ${escHtml(shortTC(b.tcEnd))}`;
+}
+
+// tcHtml 칼럼에 들어갈 풀 타임코드 문자열
+function tcFullText(b){
+  if(!b.tcStart) return '— (스크립트)';
+  return `${b.tcStart} → ${b.tcEnd}`;
+}
+
+// 1차 자막 텍스트를 segments 기반으로 렌더 (빨강 마킹만 시각화)
+// 파란 마킹은 시각적으로 표시하지 않음 — 정보는 우측 뱃지로 전달
+function renderSegmented(block){
+  if(!block.segments || !block.segments.length){
+    return escHtml(block.text || '').replace(/\n/g,'<br>');
+  }
+  return block.segments.map(s => {
+    if(s.text === '\n') return '<br>';
+    const t = escHtml(s.text);
+    if(s.color === 'red') return `<span class="seg-red">${t}</span>`;
+    return t;
+  }).join('').replace(/\n/g,'<br>');
+}
+
+// 자막 그룹 한쪽(여러 개)을 자막번호+짧은타임코드+텍스트(diff 또는 segments)로 위아래 나열
+function renderSide(blocks, otherJoined, side){
+  return blocks.map((b, i) => {
+    const header = `<div style="color:var(--cyan-dk);font-size:11px;font-weight:500;margin-bottom:3px">#${b.no} · ${tcHeaderHtml(b)}</div>`;
+    let body;
+    // 1차에서 빨간 마킹이 있는 자막만 segments 렌더 (취소선 시각화)
+    // 파란 마킹은 시각화 안 함 — 일반 diff 렌더로
+    if(side === 'a' && b.hasRed){
+      body = renderSegmented(b);
+    } else {
+      body = diffSide(side==='a' ? b.text : otherJoined, side==='a' ? otherJoined : b.text, side).replace(/\n/g,'<br>');
+    }
+    return `<div${i>0?' style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"':''}>${header}${body}</div>`;
+  }).join('');
+}
+
+// 1차 자막 한 개의 본문 렌더: 빨간 마킹만 segments 렌더, 파란 마킹은 일반 diff
+function renderSingleA(a, otherText){
+  if(a.hasRed) return renderSegmented(a);
+  return diffSide(a.text, otherText, 'a').replace(/\n/g,'<br>');
+}
+
+// 색상 필터 헬퍼 (warn-red/warn-blue/warn-instr 가상 상태 + 일반 상태)
+function rowMatchesFilter(r, f){
+  if(f === 'all') return true;
+  if(f === 'warn-red') return r.flags && r.flags.redMissed.length > 0;
+  if(f === 'warn-blue') return r.flags && r.flags.blueMissed.length > 0;
+  if(f === 'warn-instr') return r.flags && (
+    r.flags.instrResidue.length > 0 || r.flags.splitMissed || r.flags.mergeMissed
+  );
+  return r.status === f;
+}
+
+function render(){
+  const list = rows.filter(r => rowMatchesFilter(r, filter));
+  if(list.length===0){
+    $('#result').innerHTML = statsHtml() + '<div class="empty">표시할 항목이 없습니다.</div>';
+    return;
+  }
+  const body = list.map(r=>{
+    const {as, bs, status, flags} = r;
+    const pageA = as[0]?.page ?? null;
+    const pageB = bs[0]?.page ?? null;
+    const pageChanged = (pageA && pageB && pageA !== pageB);
+    let aHtml='', bHtml='', tcHtml='', noHtml='';
+
+    const joinedA = as.map(a=>a.text).join(' ');
+    const joinedB = bs.map(b=>b.text).join(' ');
+
+    if(status==='same'){
+      aHtml = as[0].hasRed ? renderSegmented(as[0]) : escHtml(as[0].text).replace(/\n/g,'<br>');
+      bHtml = escHtml(bs[0].text).replace(/\n/g,'<br>');
+      noHtml = `${as[0].no}<span style="color:var(--mid)"> ↔ </span>${bs[0].no}`;
+    } else if(status==='diff'){
+      aHtml = renderSingleA(as[0], bs[0].text);
+      bHtml = diffSide(as[0].text, bs[0].text, 'b').replace(/\n/g,'<br>');
+      noHtml = `${as[0].no}<span style="color:var(--mid)"> ↔ </span>${bs[0].no}`;
+    } else if(status==='split'){
+      aHtml = renderSingleA(as[0], joinedB);
+      bHtml = renderSide(bs, as[0].text, 'b');
+      noHtml = `${as[0].no}<span style="color:var(--mid)"> → </span>${bs.map(b=>b.no).join(',')}`;
+    } else if(status==='merge'){
+      aHtml = renderSide(as, bs[0].text, 'a');
+      bHtml = diffSide(joinedA, bs[0].text, 'b').replace(/\n/g,'<br>');
+      noHtml = `${as.map(a=>a.no).join(',')}<span style="color:var(--mid)"> → </span>${bs[0].no}`;
+    } else if(status==='complex'){
+      aHtml = as.map((a,i)=>{
+        const header = `<div style="color:var(--cyan-dk);font-size:11px;font-weight:500;margin-bottom:3px">#${a.no} · ${tcHeaderHtml(a)}</div>`;
+        const body = a.hasRed ? renderSegmented(a) : escHtml(a.text).replace(/\n/g,'<br>');
+        return `<div${i>0?' style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"':''}>${header}${body}</div>`;
+      }).join('');
+      bHtml = bs.map((b,i)=>`
+        <div${i>0?' style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)"':''}>
+          <div style="color:var(--cyan-dk);font-size:11px;font-weight:500;margin-bottom:3px">#${b.no} · ${tcHeaderHtml(b)}</div>
+          ${escHtml(b.text).replace(/\n/g,'<br>')}
+        </div>`).join('');
+      noHtml = `${as.map(a=>a.no).join(',')}<span style="color:var(--mid)"> ↔ </span>${bs.map(b=>b.no).join(',')}`;
+    } else if(status==='del'){
+      aHtml = as.map((a,i)=>{
+        const tcLabel = a.tcStart ? escHtml(shortTC(a.tcStart)) : '스크립트';
+        const header = `<span style="color:var(--mid);font-size:11px">#${a.no} · ${tcLabel}</span><br>`;
+        const body = a.hasRed ? renderSegmented(a) : escHtml(a.text).replace(/\n/g,'<br>');
+        return `<div${i>0?' style="margin-top:6px"':''}>${header}${body}</div>`;
+      }).join('');
+      bHtml = '<span class="dim">— 2차에 없음 —</span>';
+      noHtml = as.map(a=>a.no).join(',');
+    } else if(status==='add'){
+      aHtml = '<span class="dim">— 1차에 없음 —</span>';
+      bHtml = bs.map((b,i)=>{
+        const tcLabel = b.tcStart ? escHtml(shortTC(b.tcStart)) : '스크립트';
+        return `
+        <div${i>0?' style="margin-top:6px"':''}>
+          <span style="color:var(--mid);font-size:11px">#${b.no} · ${tcLabel}</span><br>
+          ${escHtml(b.text).replace(/\n/g,'<br>')}
+        </div>`;
+      }).join('');
+      noHtml = `<span style="color:var(--add-fg)">+${bs.map(b=>b.no).join(',')}</span>`;
+    }
+
+    // 상태 뱃지 + 색상 검증 뱃지 스택
+    const baseBadgeMap = {
+      same: '<span class="badge same">동일</span>',
+      diff: '<span class="badge diff">변경</span>',
+      split: `<span class="badge split">분리 1→${bs.length}</span>`,
+      merge: `<span class="badge merge">병합 ${as.length}→1</span>`,
+      complex: `<span class="badge complex">재구성 ${as.length}↔${bs.length}</span>`,
+      del: '<span class="badge del">삭제</span>',
+      add: '<span class="badge add">추가</span>'
+    };
+    const badges = [baseBadgeMap[status] || ''];
+    if(flags){
+      if(flags.redMissed.length > 0){
+        badges.push(`<span class="badge warn-red" title="${escHtml(flags.redMissed.join(' / '))}">🚨 미삭제 ${flags.redMissed.length}</span>`);
+      } else if(flags.redOk > 0){
+        badges.push(`<span class="badge ok-red">✓ 삭제 반영</span>`);
+      }
+      if(flags.blueMissed.length > 0){
+        badges.push(`<span class="badge warn-blue" title="${escHtml(flags.blueMissed.join(' / '))}">⚠ 미수정 ${flags.blueMissed.length}</span>`);
+      } else if(flags.blueOk > 0){
+        badges.push(`<span class="badge ok-blue">✓ 수정 반영</span>`);
+      }
+      if(flags.splitMissed){
+        badges.push(`<span class="badge warn-instr">📌 분리 미반영</span>`);
+      }
+      if(flags.mergeMissed){
+        badges.push(`<span class="badge warn-instr">📌 병합 미반영</span>`);
+      }
+      if(flags.instrResidue.length > 0){
+        badges.push(`<span class="badge warn-instr" title="${escHtml(flags.instrResidue.join(' / '))}">📝 지시문 잔존 ${flags.instrResidue.length}</span>`);
+      } else if(flags.instrRemoved > 0 && !flags.splitMissed && !flags.mergeMissed){
+        badges.push(`<span class="badge ok-instr">✓ 지시문 제거</span>`);
+      }
+    }
+    const badge = badges.length > 1 ? `<div class="badge-stack">${badges.join('')}</div>` : badges[0];
+
+    // 타임코드 칼럼 (줄글 단락은 "— (스크립트)"로 표시)
+    const aTCs = as.map(tcFullText);
+    const bTCs = bs.map(tcFullText);
+    if(as.length===1 && bs.length===1 && aTCs[0]===bTCs[0]){
+      tcHtml = escHtml(aTCs[0]);
+    } else if(as.length>0 && bs.length>0){
+      tcHtml = `<span class="tc-warn">${aTCs.map(escHtml).join('<br>')}<br><span style="color:var(--mid)">↓</span><br>${bTCs.map(escHtml).join('<br>')}</span>`;
+    } else if(as.length>0){
+      tcHtml = aTCs.map(escHtml).join('<br>');
+    } else {
+      tcHtml = bTCs.map(escHtml).join('<br>');
+    }
+
+    // 행 클래스: 기본 status + 미반영 경고 (빨강 > 분리·병합·지시문 잔존 > 파랑 우선순위)
+    const rowClasses = [`r-${status}`];
+    if(flags && flags.redMissed.length > 0) rowClasses.push('r-warn-red');
+    else if(flags && (flags.splitMissed || flags.mergeMissed || flags.instrResidue.length > 0)) rowClasses.push('r-warn-instr');
+    else if(flags && flags.blueMissed.length > 0) rowClasses.push('r-warn-blue');
+
+    return `<tr class="${rowClasses.join(' ')}">
+      <td class="no">${noHtml}</td>
+      <td class="tc">${tcHtml}</td>
+      <td class="col-a">${pageTagSide(pageA, pageChanged)}${aHtml}</td>
+      <td class="col-b">${pageTagSide(pageB, pageChanged)}${bHtml}</td>
+      <td class="col-st">${badge}</td>
+    </tr>`;
+  }).join('');
+
+  $('#result').innerHTML = statsHtml() + `
+    <div class="tablebox">
+      <table>
+        <thead><tr>
+          <th>#</th><th>타임코드</th>
+          <th>1차본 — ${escHtml(A.file)}</th>
+          <th>2차본 — ${escHtml(B.file)}</th>
+          <th>상태</th>
+        </tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
+}
+
+setupDZ('dz1','f1','fn1',1);
+setupDZ('dz2','f2','fn2',2);
+$('#run').addEventListener('click', compare);
+$('#reset').addEventListener('click', ()=>{
+  A=B=null; rows=[]; filter='all';
+  $('#fn1').textContent=''; $('#fn2').textContent='';
+  $('#f1').value=''; $('#f2').value='';
+  $('#run').disabled=true;
+  $('#filters').style.display='none';
+  document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('on', b.dataset.f==='all'));
+  $('#result').innerHTML='';
+});
+document.querySelectorAll('#filters button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('#filters button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); filter=b.dataset.f; render();
+  });
+});
+</script>
+</body>
+</html>
